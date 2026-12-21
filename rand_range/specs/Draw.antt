@@ -1,0 +1,41 @@
+-- The index is absolute, including when the scan starts on a suffix.
+
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], false, true, ℕ, ⊤,
+    ◌+◌, ◌<◌, ◌^◌, ◌∷◌, ◌≤◌
+from Rattle.rand_range.specs use attempt_at
+
+abbrev pub Answer : Type 0
+Answer = Option (ℕ × ℕ)
+
+abbrev pub choose : Option ℕ → ℕ → Answer → Answer
+choose None _ later = later
+choose (Some v) used _ = Some (v, used)
+
+abbrev pub scan : List ℕ → ℕ → ℕ → Answer
+scan [] _ _ = None
+scan (r ∷ rest) b i =
+    choose (attempt_at (2 ^ 64) r b) (i + 1) (scan rest b (i + 1))
+
+abbrev pub first_accept : List ℕ → ℕ → Answer
+first_accept words b = scan words b 0
+
+-- This check does not inspect a count or a scan result.
+
+abbrev pub rejected_head : Option ℕ → Bool → Bool
+rejected_head None later = later
+rejected_head (Some _) _ = false
+
+abbrev pub all_rejected : List ℕ → ℕ → Bool
+all_rejected [] _ = true
+all_rejected (r ∷ rest) b =
+    rejected_head (attempt_at (2 ^ 64) r b) (all_rejected rest b)
+
+abbrev pub in_bounds : ℕ → ℕ → Answer → Type 0
+in_bounds _ _ None = ⊤
+in_bounds b n (Some pair) =
+    (pair.0 < b) × (0 < pair.1) × (pair.1 ≤ n)
+
+abbrev pub shifted : ℕ → Answer → Answer
+shifted _ None = None
+shifted lo (Some pair) = Some (lo + pair.0, pair.1)

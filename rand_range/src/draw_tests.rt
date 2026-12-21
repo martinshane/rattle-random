@@ -1,0 +1,74 @@
+//! Exact finite-source draws and composition through the unused suffix.
+
+use crate::{draw_below, draw_range};
+
+#[test]
+fn empty_input() {
+    let words: &[u64] = &[];
+
+    assert!(draw_below(words, 1).is_none());
+    assert!(draw_range(words, 10, 11).is_none());
+}
+
+#[test]
+fn exhausted() {
+    let b: u64 = 0xc000_0000_0000_0000;
+    let words: &[u64] = &[0, 4];
+
+    assert!(draw_below(words, b).is_none());
+    assert!(draw_range(words, 10, 0xc000_0000_0000_000a).is_none());
+}
+
+#[test]
+fn accepted_zero() {
+    let b: u64 = 0xc000_0000_0000_0000;
+    let words: &[u64] = &[1, 2];
+
+    assert!(draw_below(words, b) == Some((0, 1)));
+    assert!(draw_range(words, 10, 0xc000_0000_0000_000a) == Some((10, 1)));
+}
+
+#[test]
+fn last_word() {
+    let b: u64 = 0xc000_0000_0000_0000;
+
+    assert!(draw_below(&[0, 4, 2], b) == Some((1, 3)));
+}
+
+#[test]
+fn first_and_suffix() {
+    let b: u64 = 0xc000_0000_0000_0000;
+    let words: &[u64] = &[0, 4, 2, 3];
+
+    let (value, used): (u64, usize) = draw_below(words, b).unwrap();
+    assert!(value == 1);
+    assert!(used == 3);
+
+    assert!(draw_range(words, 10, 0xc000_0000_0000_000a) == Some((11, 3)));
+
+    let rest = words.split_at(used).1;
+    assert!(draw_range(rest, 10, 0xc000_0000_0000_000a) == Some((12, 1)));
+}
+
+#[test]
+fn high_endpoints() {
+    let top: u64 = 0xffff_ffff_ffff_ffff;
+
+    // Width one, with the largest representable exclusive endpoint.
+    assert!(
+        draw_range(&[top], 0xffff_ffff_ffff_fffe, top)
+            == Some((0xffff_ffff_ffff_fffe, 1))
+    );
+
+    // A nonzero successful offset immediately below the same endpoint.
+    assert!(
+        draw_range(&[top], 0xffff_ffff_ffff_fffd, top)
+            == Some((0xffff_ffff_ffff_fffe, 1))
+    );
+
+    // The largest representable bound, preceded by a rejection.
+    assert!(
+        draw_range(&[0, top], 0, top)
+            == Some((0xffff_ffff_ffff_fffe, 2))
+    );
+}

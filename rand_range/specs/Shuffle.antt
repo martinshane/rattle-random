@@ -1,0 +1,38 @@
+-- Durstenfeld over a finite word list. The state fields are the
+-- whole list, the number of consumed words and the active length.
+
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, length, ltb, ℕ,
+    ◌+◌, ◌-◌, ◌^◌, ◌∷◌
+from Rattle.rand_range.specs use attempt_at
+from native.List use get_elem?, set
+
+mod _ {A : Type 0} where
+  -- Both lookups refer to the original list. The missing cases make
+  -- the model total. The executable proves both indices in bounds.
+  abbrev write_both : List A → ℕ → ℕ → Option A → Option A → List A
+  write_both xs i j (Some x) (Some y) = set (set xs i y) j x
+  write_both xs _ _ (Some _) None = xs
+  write_both xs _ _ None _ = xs
+
+  abbrev pub exchanged : List A → ℕ → ℕ → List A
+  exchanged xs i j = write_both xs i j (get_elem? xs i) (get_elem? xs j)
+
+  abbrev place : List A → ℕ → Option ℕ → List A × ℕ
+  place xs active None = (xs, active)
+  place xs active (Some j) = (exchanged xs (active - 1) j, active - 1)
+
+  abbrev pub step : List A → ℕ → ℕ → List A × ℕ
+  step xs active word = place xs active (attempt_at (2 ^ 64) word active)
+
+  -- Recursion decreases the remaining word list even on rejection.
+  abbrev pub run : List ℕ → List A → ℕ → ℕ → List A × ℕ × ℕ
+  run [] xs used active = (xs, used, active)
+  run (word ∷ rest) xs used active =
+      let after = step xs active word in
+      cond (ltb 1 active)
+          (run rest after.0 (used + 1) after.1)
+          (xs, used, active)
+
+  abbrev pub shuffle_spec : List A → List ℕ → List A × ℕ × ℕ
+  shuffle_spec xs words = run words xs 0 (length xs)

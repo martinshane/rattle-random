@@ -1,0 +1,49 @@
+-- Fixed outputs independent of the equations for run and step.
+-- The first example distinguishes this order from identity and reversal.
+
+from RattleGenerated.Prelude use List, [], refl, ℕ, ◌∷◌, ◌≡◌
+from Rattle.rand_range.specs.Shuffle use shuffle_spec
+
+abbrev three : List ℕ
+three = [ 10, 20, 30 ]
+
+abbrev half : ℕ
+half = 9223372036854775808
+
+abbrev top : ℕ
+top = 18446744073709551615
+
+-- All six ordered pairs of legal partner indices at bounds 3 and 2.
+
+pub partners_00 : shuffle_spec three [ 1, 0 ] ≡ ([ 20, 30, 10 ], 2, 1)
+partners_00 = refl
+
+pub partners_01 : shuffle_spec three [ 1, half ] ≡ ([ 30, 20, 10 ], 2, 1)
+partners_01 = refl
+
+pub partners_10 : shuffle_spec three [ half, 0 ] ≡ ([ 30, 10, 20 ], 2, 1)
+partners_10 = refl
+
+pub partners_11 : shuffle_spec three [ half, half ] ≡ ([ 10, 30, 20 ], 2, 1)
+partners_11 = refl
+
+pub partners_20 : shuffle_spec three [ top, 0 ] ≡ ([ 20, 10, 30 ], 2, 1)
+partners_20 = refl
+
+pub partners_21 : shuffle_spec three [ top, half ] ≡ ([ 10, 20, 30 ], 2, 1)
+partners_21 = refl
+
+pub retry_and_stop :
+    shuffle_spec three [ 0, 1, 0, 99 ] ≡ ([ 20, 30, 10 ], 3, 1)
+retry_and_stop = refl
+
+abbrev four : List ℕ
+four = [ 10, 20, 30, 40 ]
+
+pub partial_progress :
+    shuffle_spec four [ 0, 0 ] ≡ ([ 40, 20, 30, 10 ], 2, 3)
+partial_progress = refl
+
+pub retry_between_swaps :
+    shuffle_spec four [ 0, 0, 1, 0 ] ≡ ([ 20, 30, 40, 10 ], 4, 1)
+retry_between_swaps = refl

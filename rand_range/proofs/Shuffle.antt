@@ -1,0 +1,53 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Shuffle ⦃this_target : ThisTarget⦄ where
+
+use Rattle.rand_range.crate.needs as needs
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use swap_permutes
+from native.List use set
+from std.List use Perm
+use std.List.Perm
+from std.Path use subst, sym
+
+-- Obtain the two old elements and the final list from slice::swap.
+-- The permutation proof does not use exchanged, step or shuffle_spec.
+
+pub fisher_yates-exchange-returns-clause-exact {𝓁} :
+    needs.fisher_yates-exchange-returns-clause-exact-goal {𝓁}
+fisher_yates-exchange-returns-clause-exact _ known =
+    let (_, _, here, there, swapped) = known.swap.ensures.value in
+    grind (auto, here, there, swapped)
+
+pub fisher_yates-exchange-returns-clause-permutation {𝓁} :
+    needs.fisher_yates-exchange-returns-clause-permutation-goal {𝓁}
+fisher_yates-exchange-returns-clause-permutation _ known =
+    let old = known.args.items.old in
+    let i = known.args.i in
+    let j = known.args.j in
+    let (x, y, here, there, swapped) = known.swap.ensures.value in
+    let final : known.args.items.new ≡ set (set old i y) j x =
+      grind_qf (swapped) in
+    subst (λ ys. Perm ys old) (sym final)
+        (swap_permutes old i j here there)
+
+-- The fall-through return of advance is a rejected attempt.
+
+pub fisher_yates-advance-returns-clause-permutation {𝓁} :
+    needs.fisher_yates-advance-returns-clause-permutation-goal {𝓁}
+fisher_yates-advance-returns-clause-permutation _ known =
+    let same : known.args.items.new ≡ known.args.items.old = grind_qf in
+    subst (λ ys. Perm ys known.args.items.old) (sym same) Perm.rfl
+
+pub fisher_yates-shuffle-loop-word-init {𝓁} :
+    needs.fisher_yates-shuffle-loop-word-init-goal {𝓁}
+fisher_yates-shuffle-loop-word-init _ known =
+    (Perm.rfl, grind, grind auto, grind)
+
+pub fisher_yates-shuffle-loop-word-preserved {𝓁} :
+    needs.fisher_yates-shuffle-loop-word-preserved-goal {𝓁}
+fisher_yates-shuffle-loop-word-preserved _ known =
+    let head = (rw known.in-Some.is at known.next.ensures.value).lower in
+    let moved = known.advance-smaller-1.ensures.permutation in
+    (Perm.trans moved known.loop-word.invariant.0,
+     grind, grind (auto, head), grind (auto, head))

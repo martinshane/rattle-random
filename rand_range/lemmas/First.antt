@@ -1,0 +1,125 @@
+-- Independent first-acceptance characterization.
+--
+-- A successful position is justified by decomposing the original
+-- input into rejected words, one accepted word, and the unconsumed
+-- suffix. The decomposition does not call scan or choose.
+
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], drop, length, refl, ℕ,
+    ◌++◌, ◌+◌, ◌^◌, ◌∷◌, ◌↔◌, ◌≡◌
+from Rattle.rand_range.specs use attempt_at
+from Rattle.rand_range.specs.Draw use Answer, choose, first_accept, scan
+from Rattle.rand_range.specs.Lemmas.DrawLaws use AllRejected
+from native.List use drop-drop, drop_left
+from std.Option use some-injective
+from std.Path use ap, sym, ◌∙◌
+
+-- The first two words are rejected, then 2 gives 1.
+-- The final word also succeeds, but belongs to the next draw.
+-- This closed example is an independent consumption witness for G3.
+
+pub delayed_success :
+    first_accept [ 0, 4, 2, 3 ] 13835058055282163712 ≡ Some (1, 3)
+delayed_success = refl
+
+-- Internal version with the absolute position of the current suffix.
+-- The count equation includes the accepted word itself.
+
+abbrev Located : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Located words b i v k =
+    (pre : List ℕ) × (r : ℕ) × (rest : List ℕ)
+      × (words ≡ pre ++ (r ∷ rest))
+      × AllRejected pre b
+      × (attempt_at (2 ^ 64) r b ≡ Some v)
+      × (k ≡ i + length pre + 1)
+
+-- Split the head decision while keeping its equality with the actual
+-- attempt. The induction hypothesis is needed only after rejection.
+
+sound_step : (x : ℕ) (xs : List ℕ) (b i v k : ℕ) (a : Option ℕ)
+    → attempt_at (2 ^ 64) x b ≡ a
+    → (scan xs b (i + 1) ≡ Some (v, k) → Located xs b (i + 1) v k)
+    → choose a (i + 1) (scan xs b (i + 1)) ≡ Some (v, k)
+    → Located (x ∷ xs) b i v k
+sound_step x xs b i v k None missed ih e =
+    let h = ih e in
+    (x ∷ h.0, h.1, h.2,
+     ap (λ ys. x ∷ ys) h.3,
+     (missed, h.4), h.5, omega only h.6)
+sound_step x xs b i v k (Some y) chosen ih e =
+    let pair = some-injective {A = ℕ × ℕ} (y, i + 1) (v, k) e in
+    let value : y ≡ v = λ j. (pair j).0 in
+    let used : i + 1 ≡ k = λ j. (pair j).1 in
+    ([], x, xs, refl, tt,
+     chosen ∙ ap {B = Option ℕ} Some value,
+     omega only used)
+
+sound : (words : List ℕ) (b i v k : ℕ)
+    → scan words b i ≡ Some (v, k)
+    → Located words b i v k
+sound [] b i v k e = absurd (grind_qf only e)
+sound (x ∷ xs) b i v k e =
+    sound_step x xs b i v k (attempt_at (2 ^ 64) x b) refl
+        (λ h. sound xs b (i + 1) v k h) e
+
+-- Conversely, any decomposition with a rejected prefix and an
+-- immediately following acceptance determines the entire answer.
+
+complete : (pre : List ℕ) (r : ℕ) (rest : List ℕ) (b i v k : ℕ)
+    → AllRejected pre b
+    → attempt_at (2 ^ 64) r b ≡ Some v
+    → k ≡ i + length pre + 1
+    → scan (pre ++ (r ∷ rest)) b i ≡ Some (v, k)
+complete [] r rest b i v k _ hit count =
+    let same : i + 1 ≡ k = omega only count in
+    let pack : ℕ → Answer = λ n. Some (v, n) in
+    ap (λ a. choose a (i + 1) (scan rest b (i + 1))) hit
+      ∙ ap pack same
+complete (x ∷ xs) r rest b i v k skipped hit count =
+    let next : k ≡ i + 1 + length xs + 1 = omega only count in
+    ap (λ a. choose a (i + 1)
+          (scan (xs ++ (r ∷ rest)) b (i + 1))) skipped.0
+      ∙ complete xs r rest b (i + 1) v k skipped.1 hit next
+
+-- The suffix in the decomposition is exactly the list obtained
+-- by dropping the successful count from the original input.
+
+suffix_after : (pre : List ℕ) (r : ℕ) (rest : List ℕ)
+    → drop (length pre + 1) (pre ++ (r ∷ rest)) ≡ rest
+suffix_after pre r rest =
+    sym (drop-drop 1 (length pre) (pre ++ (r ∷ rest)))
+      ∙ ap (λ ys. drop 1 ys) (drop_left pre (r ∷ rest))
+
+-- Neither first_accept nor scan occurs in this predicate.
+
+abbrev pub FirstAcceptance : List ℕ → ℕ → ℕ → ℕ → Type 0
+FirstAcceptance words b v k =
+    (pre : List ℕ) × (r : ℕ)
+      × (words ≡ pre ++ (r ∷ drop k words))
+      × AllRejected pre b
+      × (attempt_at (2 ^ 64) r b ≡ Some v)
+      × (k ≡ length pre + 1)
+
+at_origin : (words : List ℕ) (b v k : ℕ)
+    → Located words b 0 v k → FirstAcceptance words b v k
+at_origin words b v k h =
+    let count : k ≡ length h.0 + 1 = omega only h.6 in
+    let suffix : drop k words ≡ h.2 =
+      ap (λ n. drop n words) count
+        ∙ ap (λ ys. drop (length h.0 + 1) ys) h.3
+        ∙ suffix_after h.0 h.1 h.2 in
+    (h.0, h.1,
+     h.3 ∙ ap (λ ys. h.0 ++ (h.1 ∷ ys)) (sym suffix),
+     h.4, h.5, count)
+
+-- The first-acceptance law in both directions.
+
+pub first_iff : (words : List ℕ) (b v k : ℕ)
+    → (first_accept words b ≡ Some (v, k))
+      ↔ FirstAcceptance words b v k
+first_iff words b v k =
+    (λ e. at_origin words b v k (sound words b 0 v k e),
+     λ h.
+       ap (λ ys. scan ys b 0) h.2
+         ∙ complete h.0 h.1 (drop k words) b 0 v k
+             h.3 h.4 (omega only h.5))

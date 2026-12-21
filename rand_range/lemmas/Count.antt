@@ -1,0 +1,266 @@
+-- Exact finite counts for the public reduction specification.
+--
+-- count_at and through are closed recursive definitions.
+-- Their equations below expose one step at a time.
+-- The 64-bit results specialize general proofs.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    None, Option, Some, cond, eqb, inl, inr, ltb, refl,
+    ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌, ◌↔◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from Rattle.rand_range.specs use attempt_at
+from Rattle.rand_range.specs.Lemmas.Arithmetic use
+    ceil_div, high_below_bound
+from Rattle.rand_range.specs.Lemmas.Fibers use
+    accepted_word_interval, fiber_end_in_domain
+from native.Nat use div-add-mod
+
+-- The indicator of a particular accepted output.
+
+abbrev pub hit : ℕ → Option ℕ → ℕ
+hit _ None = 0
+hit v (Some x) = cond (eqb x v) 1 0
+
+pub hit_iff : (v : ℕ) (answer : Option ℕ)
+    → (hit v answer ≡ 1) ↔ (answer ≡ Some v)
+hit_iff v None =
+    (λ h. grind_qf only h, λ h. grind_qf only h)
+hit_iff v (Some x) =
+    (λ h. grind_qf only h, λ h. grind_qf only h)
+
+hit_small : (v : ℕ) (answer : Option ℕ) → hit v answer ≤ 1
+hit_small v None = omega only
+hit_small v (Some x) = grind_qf only
+
+hit_miss : (v : ℕ) (answer : Option ℕ)
+    → answer ≢ Some v → hit v answer ≡ 0
+hit_miss v answer miss =
+    let apart : hit v answer ≢ 1 =
+      λ e. miss ((hit_iff v answer).0 e) in
+    omega only (apart, hit_small v answer)
+
+-- Count the words r < n for which attempt_at m r b is Some v.
+
+pub count_at : (m b v n : ℕ) → ℕ
+count_at m b v zero = 0
+count_at m b v (suc n) =
+    count_at m b v n + hit v (attempt_at m n b)
+
+pub count_zero : (m b v : ℕ) → count_at m b v 0 ≡ 0
+unfolding count_at
+count_zero m b v = refl
+
+pub count_step : (m b v n : ℕ)
+    → count_at m b v (suc n)
+      ≡ count_at m b v n + hit v (attempt_at m n b)
+unfolding count_at
+count_step m b v n = refl
+
+-- A small independent computation against the public specification.
+-- The four answers are Some 0, Some 0, Some 1, Some 1.
+
+pub four_word_count : count_at 4 2 1 4 ≡ 2
+unfolding count_at
+four_word_count = refl
+
+-- Left endpoint of the accepted interval for output v.
+
+abbrev pub start : (m b v : ℕ) → ℕ
+start m b v = ceil_div (v * m + m % b) b
+
+-- A prefix grows by one exactly inside the interval [l,l+q).
+-- Keep the arithmetic independent of division and multiplication.
+
+advance : (n l q c v : ℕ) (answer : Option ℕ)
+    → ((answer ≡ Some v) ↔ ((l ≤ n) × (n < l + q)))
+    → c + (n - (l + q)) ≡ n - l
+    → c + hit v answer + (suc n - (l + q)) ≡ suc n - l
+advance n l q c v answer law prev =
+    let order : (n < l) ⊎ (((l ≤ n) × (n < l + q)) ⊎ (l + q ≤ n)) =
+      omega only in
+    elim order [
+      | inl before ↦
+          let miss : answer ≢ Some v =
+            λ h. omega only (before, (law.0 h).0) in
+          omega only (prev, before, hit_miss v answer miss)
+      | inr (inl inside) ↦
+          let point : hit v answer ≡ 1 =
+            (hit_iff v answer).1 (law.1 inside) in
+          omega only (prev, inside.0, inside.1, point)
+      | inr (inr after) ↦
+          let miss : answer ≢ Some v =
+            λ h. omega only (after, (law.0 h).1) in
+          omega only (prev, after, hit_miss v answer miss)
+    ]
+
+-- Both subtractions are truncated natural subtraction.
+-- The interval characterization holds for every natural word index,
+-- so this prefix theorem does not need the extra premise n ≤ m.
+
+pub prefix_count : (m b v n : ℕ) → 0 < b → b < m
+    → count_at m b v n + (n - (start m b v + m / b))
+      ≡ n - start m b v
+prefix_count m b v zero _ _ =
+    omega only (count_zero m b v)
+prefix_count m b v (suc n) positive fits =
+    rw (count_step m b v n)
+      (advance n (start m b v) (m / b) (count_at m b v n) v
+        (attempt_at m n b)
+        (accepted_word_interval m b n v positive fits)
+        (prefix_count m b v n positive fits))
+
+-- The whole interval lies in the word space for every valid output.
+
+pub equal_fibers : (m b v : ℕ) → 0 < b → b < m → v < b
+    → count_at m b v m ≡ m / b
+equal_fibers m b v positive fits valid =
+    omega only (prefix_count m b v m positive fits,
+                fiber_end_in_domain m b v positive valid)
+
+-- Each v < b has exactly floor(2^64 / b) accepted words r < 2^64.
+-- The case b = m is outside this interface because a u64 bound
+-- cannot contain the word-space size 2^64.
+
+pub equal_fibers_u64 : (b v : ℕ) → 0 < b → b < 2 ^ 64 → v < b
+    → count_at (2 ^ 64) b v (2 ^ 64) ≡ (2 ^ 64) / b
+equal_fibers_u64 b v = equal_fibers (2 ^ 64) b v
+
+-- Explicit inverse maps for the fiber of v.
+
+abbrev pub unrank : (m b v k : ℕ) → ℕ
+unrank m b v k = start m b v + k
+
+abbrev pub rank : (m b v r : ℕ) → ℕ
+rank m b v r = r - start m b v
+
+pub rank_unrank : (m b v k : ℕ)
+    → 0 < b → b < m → v < b → k < m / b
+    → (unrank m b v k < m)
+      × (attempt_at m (unrank m b v k) b ≡ Some v)
+      × (rank m b v (unrank m b v k) ≡ k)
+rank_unrank m b v k positive fits valid below =
+    let ends = fiber_end_in_domain m b v positive valid in
+    let interval =
+      accepted_word_interval m b (unrank m b v k) v positive fits in
+    let lower : start m b v ≤ unrank m b v k = omega only in
+    let upper : unrank m b v k < start m b v + m / b =
+      omega only below in
+    (omega only (upper, ends),
+     interval.1 (lower, upper),
+     omega only)
+
+pub unrank_rank : (m b v r : ℕ)
+    → 0 < b → b < m → attempt_at m r b ≡ Some v
+    → (rank m b v r < m / b)
+      × (unrank m b v (rank m b v r) ≡ r)
+unrank_rank m b v r positive fits accepted =
+    let inside =
+      (accepted_word_interval m b r v positive fits).0 accepted in
+    (omega only (inside.0, inside.1),
+     omega only inside.0)
+
+-- Count rejections together with accepted outputs below a cutoff.
+-- At cutoff zero this counts exactly the rejected words.
+-- Raising the cutoff from v to v+1 introduces exactly fiber v.
+
+abbrev pub included : ℕ → Option ℕ → ℕ
+included _ None = 1
+included v (Some x) = cond (ltb x v) 1 0
+
+abbrev pub reject : Option ℕ → ℕ
+reject None = 1
+reject (Some _) = 0
+
+included_zero : (answer : Option ℕ)
+    → included 0 answer ≡ reject answer
+included_zero None = refl
+included_zero (Some x) = grind_qf only
+
+included_step : (v : ℕ) (answer : Option ℕ)
+    → included (suc v) answer ≡ included v answer + hit v answer
+included_step v None = refl
+included_step v (Some x) = grind_qf only
+
+included_full : (b : ℕ) (answer : Option ℕ)
+    → ((x : ℕ) → answer ≡ Some x → x < b)
+    → included b answer ≡ 1
+included_full b None _ = refl
+included_full b (Some x) within = grind_qf only (within x refl)
+
+pub through : (m b v n : ℕ) → ℕ
+through m b v zero = 0
+through m b v (suc n) =
+    through m b v n + included v (attempt_at m n b)
+
+through_zero : (m b v : ℕ) → through m b v 0 ≡ 0
+unfolding through
+through_zero m b v = refl
+
+through_succ : (m b v n : ℕ)
+    → through m b v (suc n)
+      ≡ through m b v n + included v (attempt_at m n b)
+unfolding through
+through_succ m b v n = refl
+
+abbrev pub rejected_at : (m b n : ℕ) → ℕ
+rejected_at m b n = through m b 0 n
+
+pub rejected_zero : (m b : ℕ) → rejected_at m b 0 ≡ 0
+rejected_zero m b = through_zero m b 0
+
+pub rejected_step : (m b n : ℕ)
+    → rejected_at m b (suc n)
+      ≡ rejected_at m b n + reject (attempt_at m n b)
+rejected_step m b n =
+    omega only (through_succ m b 0 n,
+                included_zero (attempt_at m n b))
+
+-- Partition by whether an accepted output is exactly v.
+
+through_split : (m b v n : ℕ)
+    → through m b (suc v) n ≡ through m b v n + count_at m b v n
+through_split m b v zero =
+    omega only (through_zero m b (suc v), through_zero m b v,
+                count_zero m b v)
+through_split m b v (suc n) =
+    omega only (through_succ m b (suc v) n,
+                through_succ m b v n,
+                count_step m b v n,
+                through_split m b v n,
+                included_step v (attempt_at m n b))
+
+-- Every complete fiber contributes m / b words.
+
+through_total : (m b v : ℕ) → 0 < b → b < m → v ≤ b
+    → through m b v m ≡ through m b 0 m + v * (m / b)
+through_total m b zero _ _ _ = omega only
+through_total m b (suc v) positive fits valid =
+    omega only (through_split m b v m,
+                through_total m b v positive fits (omega only valid),
+                equal_fibers m b v positive fits valid)
+
+-- Every word in the domain is either rejected or accepted below b.
+
+through_all : (m b n : ℕ) → 0 < b → n ≤ m
+    → through m b b n ≡ n
+through_all m b zero _ _ = through_zero m b b
+through_all m b (suc n) positive fits =
+    let one = included_full b (attempt_at m n b)
+          (λ x e. grind_qf only
+            (e, high_below_bound m n b fits positive)) in
+    omega only (through_succ m b b n,
+                through_all m b n positive (omega only fits),
+                one)
+
+-- m = rejected + b * (m / b), hence rejected = m % b.
+
+pub rejection_count : (m b : ℕ) → 0 < b → b < m
+    → rejected_at m b m ≡ m % b
+rejection_count m b positive fits =
+    omega only (through_all m b m positive omega,
+                through_total m b b positive fits omega,
+                div-add-mod m b)
+
+pub rejection_count_u64 : (b : ℕ) → 0 < b → b < 2 ^ 64
+    → rejected_at (2 ^ 64) b (2 ^ 64) ≡ (2 ^ 64) % b
+rejection_count_u64 b = rejection_count (2 ^ 64) b

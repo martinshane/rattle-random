@@ -1,0 +1,41 @@
+-- A second batch of words continues the state of the first batch.
+-- The state keeps the full list, the cumulative count and the active length.
+
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, false, length, ltb, refl, true, ℕ,
+    ◌++◌, ◌+◌, ◌∷◌, ◌≡◌
+from Rattle.rand_range.specs.Shuffle use run, shuffle_spec, step
+from std.Path use sym
+
+mod _ {A : Type 0} where
+  abbrev pub resume : List ℕ → (List A × ℕ × ℕ) → List A × ℕ × ℕ
+  resume more state = run more state.0 state.1 state.2
+
+  stopped : (words : List ℕ) (xs : List A) (used active : ℕ)
+      → ltb 1 active ≡ false → run words xs used active ≡ (xs, used, active)
+  stopped [] xs used active _ = refl
+  stopped (w ∷ rest) xs used active done = grind_qf only done
+
+  join_step : (test : Bool) (more : List ℕ) (xs : List A) (used active : ℕ)
+      (whole part : List A × ℕ × ℕ)
+      → ltb 1 active ≡ test → whole ≡ resume more part
+      → cond test whole (xs, used, active)
+        ≡ resume more (cond test part (xs, used, active))
+  join_step true more xs used active whole part _ ih = ih
+  join_step false more xs used active whole part done _ =
+      sym (stopped more xs used active done)
+
+  pub run_append : (front more : List ℕ) (xs : List A) (used active : ℕ)
+      → run (front ++ more) xs used active
+        ≡ resume more (run front xs used active)
+  run_append [] more xs used active = refl
+  run_append (w ∷ rest) more xs used active =
+      let after = step xs active w in
+      join_step (ltb 1 active) more xs used active
+          (run (rest ++ more) after.0 (used + 1) after.1)
+          (run rest after.0 (used + 1) after.1)
+          refl (run_append rest more after.0 (used + 1) after.1)
+
+  pub shuffle_append : (xs : List A) (front more : List ℕ)
+      → shuffle_spec xs (front ++ more) ≡ resume more (shuffle_spec xs front)
+  shuffle_append xs front more = run_append front more xs 0 (length xs)

@@ -1,0 +1,64 @@
+//! Deterministic progress, permutation and resumption examples.
+
+use crate::shuffle;
+
+#[test]
+fn trivial_lengths() {
+    let mut empty: [u64; 0] = [];
+    let mut one: [u8; 1] = [42];
+    assert!(shuffle(empty.as_mut_slice(), &[0]) == (0, 0));
+    assert!(shuffle(one.as_mut_slice(), &[0]) == (0, 1));
+    assert!(one == [42]);
+}
+
+#[test]
+fn two_items() {
+    let mut swap: [u32; 2] = [1, 2];
+    let mut stay: [u32; 2] = [1, 2];
+    assert!(shuffle(swap.as_mut_slice(), &[0, 99]) == (1, 1));
+    assert!(swap == [2, 1]);
+    assert!(shuffle(stay.as_mut_slice(), &[0xffff_ffff_ffff_ffff]) == (1, 1));
+    assert!(stay == [1, 2]);
+}
+
+#[test]
+fn no_acceptance() {
+    let mut items: [u64; 3] = [10, 20, 30];
+    assert!(shuffle(items.as_mut_slice(), &[]) == (0, 3));
+    assert!(items == [10, 20, 30]);
+    assert!(shuffle(items.as_mut_slice(), &[0, 0]) == (2, 3));
+    assert!(items == [10, 20, 30]);
+}
+
+#[test]
+fn three_items() {
+    let mut items: [u64; 3] = [10, 20, 30];
+    assert!(shuffle(items.as_mut_slice(), &[0, 1, 0, 99]) == (3, 1));
+    assert!(items == [20, 30, 10]);
+}
+
+#[test]
+fn duplicates() {
+    let mut items: [u64; 5] = [7, 7, 2, 7, 2];
+    assert!(shuffle(items.as_mut_slice(), &[1, 0, 0, 1, 0, 99]) == (5, 1));
+    assert!(items == [7, 2, 7, 2, 7]);
+}
+
+#[test]
+fn pause_and_resume() {
+    let mut items: [u64; 4] = [10, 20, 30, 40];
+    let mut whole: [u64; 4] = [10, 20, 30, 40];
+
+    // Word zero accepts at bound four, then rejects at bound three.
+    let (used, active): (usize, usize) = shuffle(items.as_mut_slice(), &[0, 0]);
+    assert!(used == 2);
+    assert!(active == 3);
+    assert!(items == [40, 20, 30, 10]);
+
+    let resumed = shuffle(items.as_mut_slice().split_at_mut(active).0, &[1, 0]);
+    assert!(resumed == (2, 1));
+    assert!(items == [20, 30, 40, 10]);
+
+    assert!(shuffle(whole.as_mut_slice(), &[0, 0, 1, 0]) == (4, 1));
+    assert!(whole == items);
+}

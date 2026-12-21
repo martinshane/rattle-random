@@ -1,0 +1,106 @@
+-- Exhaustion and range translation, independent of successful positions.
+
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], refl, true, ℕ, ⊤,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≤◌, ◌↔◌, ◌≡◌
+from Rattle.rand_range.specs use attempt_at
+from Rattle.rand_range.specs.Draw use
+    Answer, all_rejected, choose, first_accept, rejected_head, scan, shifted
+from Rattle.rand_range.specs.Lemmas.Count use count_at, equal_fibers_u64
+
+-- A proposition about each word, independent of scan's answer.
+abbrev pub AllRejected : List ℕ → ℕ → Type 0
+AllRejected [] _ = ⊤
+AllRejected (r ∷ rest) b =
+    (attempt_at (2 ^ 64) r b ≡ None) × AllRejected rest b
+
+-- Connect the Boolean contract check to the per-word proposition.
+
+rejected_step : (a : Option ℕ) (flag : Bool) (P : Type 0)
+    → ((flag ≡ true) ↔ P)
+    → (rejected_head a flag ≡ true) ↔ ((a ≡ None) × P)
+rejected_step None flag P law =
+    (λ e. (refl, law.0 e), λ h. law.1 h.1)
+rejected_step (Some v) flag P law =
+    (λ e. absurd (grind_qf only e),
+     λ h. absurd (grind_qf only h.0))
+
+pub all_rejected_iff : (words : List ℕ) (b : ℕ)
+    → (all_rejected words b ≡ true) ↔ AllRejected words b
+all_rejected_iff [] b = (λ _. tt, λ _. refl)
+all_rejected_iff (r ∷ rest) b =
+    rejected_step (attempt_at (2 ^ 64) r b)
+        (all_rejected rest b) (AllRejected rest b)
+        (all_rejected_iff rest b)
+
+-- A scan is exhausted precisely when its head is rejected and the
+-- rest of the scan is exhausted. The successful count is immaterial.
+
+none_step : (a : Option ℕ) (used : ℕ) (later : Answer) (P : Type 0)
+    → ((later ≡ None) ↔ P)
+    → (choose a used later ≡ None) ↔ ((a ≡ None) × P)
+none_step None used later P law =
+    (λ e. (refl, law.0 e), λ h. law.1 h.1)
+none_step (Some v) used later P law =
+    (λ e. absurd (grind_qf only e),
+     λ h. absurd (grind_qf only h.0))
+
+scan_none : (words : List ℕ) (b i : ℕ)
+    → (scan words b i ≡ None) ↔ AllRejected words b
+scan_none [] b i = (λ _. tt, λ _. refl)
+scan_none (r ∷ rest) b i =
+    none_step (attempt_at (2 ^ 64) r b) (i + 1)
+        (scan rest b (i + 1)) (AllRejected rest b)
+        (scan_none rest b (i + 1))
+
+pub none_iff : (words : List ℕ) (b : ℕ)
+    → (first_accept words b ≡ None) ↔ AllRejected words b
+none_iff words b = scan_none words b 0
+
+-- Translation changes the successful value and preserves its position.
+
+pub shifted_iff : (lo y k : ℕ) (answer : Answer) → lo ≤ y
+    → (shifted lo answer ≡ Some (y, k))
+      ↔ (answer ≡ Some (y - lo, k))
+shifted_iff lo y k None lower =
+    (λ e. absurd (grind_qf only e),
+     λ e. absurd (grind_qf only e))
+shifted_iff lo y k (Some (v, n)) lower =
+    (λ e. grind_qf only (e, lower),
+     λ e. grind_qf only (e, lower))
+
+-- On a singleton input, a successful draw is exactly the attempt
+-- at the only supplied word.
+
+single_step : (a : Option ℕ) (v : ℕ)
+    → (choose a 1 None ≡ Some (v, 1)) ↔ (a ≡ Some v)
+single_step None v =
+    (λ e. absurd (grind_qf only e),
+     λ e. absurd (grind_qf only e))
+single_step (Some x) v =
+    (λ e. grind_qf only e, λ e. grind_qf only e)
+
+pub translated_word_iff : (r lo hi y : ℕ) → lo ≤ y
+    → (shifted lo (first_accept [ r ] (hi - lo)) ≡ Some (y, 1))
+      ↔ (attempt_at (2 ^ 64) r (hi - lo) ≡ Some (y - lo))
+translated_word_iff r lo hi y lower =
+    let shift = shifted_iff lo y 1
+          (first_accept [ r ] (hi - lo)) lower in
+    let single = single_step
+          (attempt_at (2 ^ 64) r (hi - lo)) (y - lo) in
+    (λ e. single.0 (shift.0 e),
+     λ e. shift.1 (single.1 e))
+
+-- By translated_word_iff, this is the literal count of one-word
+-- preimages of y under the translated draw.
+-- No distribution of input words is assumed by either theorem.
+
+pub range_count_u64 : (lo hi y : ℕ)
+    → lo < hi → hi < 2 ^ 64 → lo ≤ y → y < hi
+    → count_at (2 ^ 64) (hi - lo) (y - lo) (2 ^ 64)
+      ≡ (2 ^ 64) / (hi - lo)
+range_count_u64 lo hi y ordered fits lower upper =
+    equal_fibers_u64 (hi - lo) (y - lo)
+        (omega only ordered)
+        (omega only fits)
+        (omega only (ordered, lower, upper))

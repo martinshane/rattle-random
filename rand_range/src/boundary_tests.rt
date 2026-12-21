@@ -1,0 +1,74 @@
+//! Exact boundaries of accepted preimage intervals.
+//!
+//! The probes are L-1, L, L+q-1 and L+q, in that order.
+//! For q = 1 the two interior probes coincide.
+//! MUTATIONS.md contains the exact-integer calculation.
+
+use crate::attempt_u64;
+
+#[test]
+fn three() {
+    let b: u64 = 3;
+
+    // v = 1
+    assert!(attempt_u64(0x5555_5555_5555_5555, b) == Some(0));
+    assert!(attempt_u64(0x5555_5555_5555_5556, b) == Some(1));
+    assert!(attempt_u64(0xaaaa_aaaa_aaaa_aaaa, b) == Some(1));
+    assert!(attempt_u64(0xaaaa_aaaa_aaaa_aaab, b) == Some(2));
+}
+
+#[test]
+fn seven() {
+    let b: u64 = 7;
+
+    // v = 2
+    assert!(attempt_u64(0x4924_9249_2492_4924, b) == Some(1));
+    assert!(attempt_u64(0x4924_9249_2492_4925, b) == Some(2));
+    assert!(attempt_u64(0x6db6_db6d_b6db_6db6, b) == Some(2));
+    assert!(attempt_u64(0x6db6_db6d_b6db_6db7, b).is_none());
+}
+
+#[test]
+fn half_plus_one() {
+    let b: u64 = 0x8000_0000_0000_0001;
+
+    // v = 1, q = 1
+    assert!(attempt_u64(2, b).is_none());
+    assert!(attempt_u64(3, b) == Some(1));
+    assert!(attempt_u64(4, b).is_none());
+}
+
+#[test]
+fn three_quarters() {
+    let b: u64 = 0xc000_0000_0000_0000;
+
+    // v = 0x6000_0000_0000_0000, q = 1
+    assert!(attempt_u64(0x8000_0000_0000_0000, b).is_none());
+    assert!(
+        attempt_u64(0x8000_0000_0000_0001, b)
+            == Some(0x6000_0000_0000_0000)
+    );
+    assert!(
+        attempt_u64(0x8000_0000_0000_0002, b)
+            == Some(0x6000_0000_0000_0001)
+    );
+}
+
+#[test]
+fn maximum() {
+    let b: u64 = 0xffff_ffff_ffff_ffff;
+
+    // v = 0xffff_ffff_ffff_fffd, q = 1
+    assert!(
+        attempt_u64(0xffff_ffff_ffff_fffd, b)
+            == Some(0xffff_ffff_ffff_fffc)
+    );
+    assert!(
+        attempt_u64(0xffff_ffff_ffff_fffe, b)
+            == Some(0xffff_ffff_ffff_fffd)
+    );
+    assert!(
+        attempt_u64(0xffff_ffff_ffff_ffff, b)
+            == Some(0xffff_ffff_ffff_fffe)
+    );
+}

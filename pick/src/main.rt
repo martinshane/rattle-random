@@ -1,0 +1,254 @@
+//! A batch is 1..=4096 fixed 131-byte requests.
+//! The three header bytes are tag, word count and argument count.
+//! Eight little-endian words start at 3, eight arguments at 67.
+//! Only the declared prefixes have meaning. A shuffle's arguments
+//! are its items. Every output integer has 16 lowercase hex digits.
+
+#![targets("x86_64-linux")]
+
+use core::slice::copy_chunk_at;
+use rand_range::{attempt_u64, draw_below, draw_range, shuffle};
+use std::io;
+use std::vec::Vec;
+
+ghost { from Rattle.std.specs.System.Net use hex_digit };
+ghost { from Rattle.core.specs.Numbers.Bits use of_little_endian };
+ghost { from Rattle.rand_range.specs use attempt_at };
+ghost { from Rattle.rand_range.specs.Draw use first_accept, shifted };
+ghost { from Rattle.rand_range.specs.Shuffle use shuffle_spec };
+
+const INPUT_LIMIT: usize = 4096 * 131;
+const OUTPUT_LIMIT: usize = 4096 * 162;
+
+#[total]
+fn read64(input: &[u8], pos: usize) -> u64
+    requires { pos + 8 ≤ length input.now }
+    ensures { result ≡ of_little_endian (take 8 (drop pos input.now)) }
+{
+    u64::from_le_bytes(copy_chunk_at(input, pos))
+}
+
+#[total]
+fn slots(input: &[u8]) -> [u64; 8]
+    requires { 64 ≤ length input.now }
+{
+    [
+        read64(input, 0), read64(input, 8),
+        read64(input, 16), read64(input, 24),
+        read64(input, 32), read64(input, 40),
+        read64(input, 48), read64(input, 56),
+    ]
+}
+
+#[total]
+fn digit(x: u8) -> u8
+    requires { x < 16 }
+    ensures { result ≡ hex_digit x }
+{
+    if x < 10 { 48 + x } else { 87 + x }
+}
+
+#[total]
+fn pair(byte: u8) -> [u8; 2]
+    ensures { result ≡ specs.pair byte }
+{
+    [digit(byte / 16), digit(byte % 16)]
+}
+
+#[total]
+fn hex(mut out: Vec<u8>, bytes: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.hex out bytes.now }
+{
+    for &byte in bytes {
+        let digits = pair(byte);
+        out.extend_from_bytes(digits.as_slice());
+    }
+    out
+}
+
+#[total]
+fn number(out: Vec<u8>, value: u64) -> Vec<u8>
+    ensures { result ≡ specs.number out value }
+{
+    let bytes = value.to_be_bytes();
+    hex(out, bytes.as_slice())
+}
+
+#[total]
+fn numbers(mut out: Vec<u8>, items: &[u64]) -> Vec<u8>
+    ensures { result ≡ specs.numbers out items.now }
+{
+    for &item in items {
+        out = number(out, item);
+    }
+    out
+}
+
+#[total]
+fn attempt_line(mut out: Vec<u8>, word: u64, bound: u64) -> Vec<u8>
+    requires { 0 < bound }
+    ensures { result ≡ specs.single out (attempt_at (2 ^ 64) word bound) }
+{
+    if let Some(value) = attempt_u64(word, bound) {
+        out.push(b'A');
+        let mut line = number(out, value);
+        line.push(b'\n');
+        return line;
+    }
+    out.push(b'N');
+    out.push(b'\n');
+    out
+}
+
+#[total]
+fn draw_line(mut out: Vec<u8>, answer: Option<(u64, usize)>) -> Vec<u8>
+    ensures { result ≡ specs.draw out answer }
+{
+    if let Some((value, used)) = answer {
+        out.push(b'D');
+        let prefix = number(out, value);
+        let mut line = number(prefix, used as u64);
+        line.push(b'\n');
+        return line;
+    }
+    out.push(b'N');
+    out.push(b'\n');
+    out
+}
+
+#[total]
+fn below_line(out: Vec<u8>, words: &[u64], bound: u64) -> Vec<u8>
+    requires { 0 < bound }
+    ensures { result ≡ specs.draw out (first_accept words.now bound) }
+{
+    draw_line(out, draw_below(words, bound))
+}
+
+#[total]
+fn range_line(out: Vec<u8>, words: &[u64], lo: u64, hi: u64) -> Vec<u8>
+    requires { lo < hi }
+    ensures { result ≡ specs.draw out (shifted lo (first_accept words.now (hi - lo))) }
+{
+    draw_line(out, draw_range(words, lo, hi))
+}
+
+#[total]
+fn shuffle_line(mut out: Vec<u8>, items: &mut [u64], words: &[u64]) -> Vec<u8>
+    ensures exact {
+        let state = shuffle_spec items.old words.now in
+        (items.new ≡ state.0) × (result ≡ specs.shuffled out state)
+    }
+{
+    let (used, active): (usize, usize) = shuffle(items, words);
+    out.push(b'S');
+    let prefix = number(out, used as u64);
+    let header = number(prefix, active as u64);
+    let mut line = numbers(header, &*items);
+    line.push(b'\n');
+    line
+}
+
+// The batch driver checks arity before calling any operation.
+// The common A path decodes just one word and one bound.
+#[total]
+fn request(out: Vec<u8>, frame: &[u8; 131]) -> Option<Vec<u8>> {
+    let tag = frame[0];
+    let n = frame[1] as usize;
+    let k = frame[2] as usize;
+    let raw = frame.as_slice();
+    if tag == b'A' {
+        if n != 1 || k != 1 {
+            return None;
+        }
+        let bound = read64(raw, 67);
+        if bound == 0 {
+            return None;
+        }
+        return Some(attempt_line(out, read64(raw, 3), bound));
+    }
+    if n > 8 || k > 8 {
+        return None;
+    }
+    let source = slots(raw.split_at(3).1);
+    let words = source.as_slice().split_at(n).0;
+    let mut args = slots(raw.split_at(67).1);
+    if tag == b'B' {
+        let bound = args[0];
+        if k != 1 || bound == 0 {
+            return None;
+        }
+        return Some(below_line(out, words, bound));
+    }
+    if tag == b'R' {
+        let lo = args[0];
+        let hi = args[1];
+        if k != 2 || lo >= hi {
+            return None;
+        }
+        return Some(range_line(out, words, lo, hi));
+    }
+    if tag == b'S' {
+        let items = args.as_mut_slice().split_at_mut(k).0;
+        return Some(shuffle_line(out, items, words));
+    }
+    None
+}
+
+#[total]
+fn batch(input: &[u8]) -> Option<Vec<u8>>
+    ensures bounded {
+        (bytes : List ℕ) → result ≡ Some bytes → length bytes ≤ 663552
+    }
+{
+    if input.len() == 0 || input.len() > INPUT_LIMIT {
+        return None;
+    }
+    let mut out: Vec<u8> = Vec::new();
+    for chunk in input.chunks(131) {
+        let frame: &[u8; 131] = chunk.as_array::<131>()?;
+        out = request(out, frame)?;
+    }
+    if out.len() > OUTPUT_LIMIT {
+        return None;
+    }
+    Some(out)
+}
+
+#[unconfined]
+#[never_panics]
+fn send(bytes: &[u8], status: u8) -> u8 {
+    match io::write_all(1, bytes) {
+        Ok(()) => status,
+        Err(_) => 1,
+    }
+}
+
+#[unconfined]
+#[never_panics]
+fn invalid() -> u8 {
+    send(b"ERR\n", 2)
+}
+
+#[unconfined]
+#[never_panics]
+fn main() -> u8 {
+    let mut input: Vec<u8> = Vec::new();
+    let mut block: [u8; 4096] = [0; 4096];
+    loop {
+        match io::read(0, &mut block) {
+            Ok(0) => break,
+            Ok(count) => {
+                if input.len() > INPUT_LIMIT - count {
+                    return invalid();
+                }
+                input.extend_from_bytes(block.as_slice().split_at(count).0);
+            }
+            Err(io::Errno(4)) => continue,
+            Err(_) => return 1,
+        }
+    }
+    let Some(out) = batch(input.as_slice()) else {
+        return invalid();
+    };
+    send(out.as_slice(), 0)
+}

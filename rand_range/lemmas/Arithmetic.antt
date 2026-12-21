@@ -1,0 +1,44 @@
+from RattleGenerated.Prelude use
+    ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌↔◌, ◌≡◌
+from native.Nat use
+    add-mul-div_right, div-add-mod', div-eq_of_lt-le, div-lt_iff_lt-mul,
+    mod-eq-sub-mod, mod-eq_of_lt, mul-lt-mul_of_pos_right
+from std.Path use ap, sym, ◌∙◌
+
+pub split_exact : (m p lo hi : ℕ) → lo < m → lo + hi * m ≡ p
+    → (p % m ≡ lo) × (p / m ≡ hi)
+split_exact m p lo hi small parts =
+    let high : p / m ≡ hi =
+      div-eq_of_lt-le {k = hi} m {m = p}
+        (omega only parts) (omega only (parts, small)) in
+    let low : p % m ≡ lo = omega only (parts, rw high at (div-add-mod' p m)) in
+    (low, high)
+
+pub high_below_bound : (m r b : ℕ) → r < m → 0 < b → (r * b) / m < b
+high_below_bound m r b fits positive =
+    let below : r * b < m * b = mul-lt-mul_of_pos_right fits positive in
+    let nonzero : 0 < m = omega only fits in
+    (div-lt_iff_lt-mul {k = m} {x = r * b} {y = b} nonzero).1 (omega only below)
+
+pub threshold_equiv : (m b : ℕ) → 0 < b → b ≤ m → ((m - b) % m) % b ≡ m % b
+threshold_equiv m b positive fits =
+    let small : m - b < m = omega only (positive, fits) in
+    ap (λ x. x % b) (mod-eq_of_lt small) ∙ sym (mod-eq-sub-mod fits)
+
+abbrev pub ceil_div : (x b : ℕ) → ℕ
+ceil_div x b = (x + (b - 1)) / b
+
+pub ceil_cut : (x b r : ℕ) → 0 < b → (ceil_div x b ≤ r) ↔ (x ≤ r * b)
+ceil_cut x b r positive =
+    let cut = div-lt_iff_lt-mul {k = b} {x = x + (b - 1)} {y = r + 1} positive in
+    (λ h.
+       let below : (x + (b - 1)) / b < r + 1 = omega only h in
+       omega only (positive, cut.0 below),
+     λ h.
+       let below : x + (b - 1) < (r + 1) * b = omega only (positive, h) in
+       omega only (cut.1 below))
+
+pub ceil_shift : (x b q : ℕ) → 0 < b → ceil_div (x + q * b) b ≡ ceil_div x b + q
+ceil_shift x b q positive =
+    let reorder : x + q * b + (b - 1) ≡ x + (b - 1) + q * b = omega only in
+    ap (λ n. n / b) reorder ∙ add-mul-div_right (x + (b - 1)) q positive

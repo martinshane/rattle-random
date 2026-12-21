@@ -1,0 +1,13 @@
+-- Literal output bytes stay fixed when the formatter changes.
+
+from RattleGenerated.Prelude use Some, [], refl, ◌∷◌, ◌≡◌
+from Rattle.pick.specs use pair, single
+
+pub nibble_order : pair 175 ≡ [ 97, 102 ]
+nibble_order = refl
+
+-- A00000000000000af followed by LF.
+pub accepted_bytes :
+    single [] (Some 175)
+      ≡ [ 65, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 97, 102, 10 ]
+accepted_bytes = refl

@@ -1,0 +1,42 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.rand_range.crate.given use draw-draw_below-given
+from Rattle.rand_range.specs.Draw use all_rejected, first_accept, scan
+from RattleGenerated.Prelude use length, ◌+◌, ◌≡◌
+from Rattle.rand_range.crate.given use fisher_yates-shuffle-given
+from Rattle.rand_range.specs.Shuffle use run, shuffle_spec
+from std.List use Perm
+from RattleGenerated.Prelude use ◌<◌, ◌≤◌
+
+-- The iterator contains exactly the unexamined suffix.
+-- Each previous word has been rejected, so searching that suffix
+-- at the current absolute index gives the original answer.
+-- The first equation also bounds the next counter increment.
+
+abbrev pub draw-draw_below {𝓁} : draw-draw_below-given {𝓁, _}
+draw-draw_below = record {
+  loop-word = λ now.
+      (now.used + length now.word-iterator ≡ length now.args.words.now)
+      × (scan now.word-iterator now.args.bound now.used
+          ≡ first_accept now.args.words.now now.args.bound)
+      × (all_rejected now.word-iterator now.args.bound
+          ≡ all_rejected now.args.words.now now.args.bound);
+}
+
+-- Permutation is a separate invariant, independent of run.
+abbrev pub fisher_yates-shuffle {𝓁} : (g : _) → fisher_yates-shuffle-given {𝓁, _} g
+fisher_yates-shuffle _ = record {
+  loop-word = λ now.
+      let old = now.args.items.old in
+      let words = now.args.words.now in
+      Perm now.items.old old
+      × (now.items.new ≡ now.args.items.new)
+      × ((length now.items.old ≡ length old)
+          × (now.active ≤ length old)
+          × (0 < length old → 0 < now.active)
+          × (length old ≤ now.used + now.active)
+          × (now.used + length now.word-iterator ≡ length words))
+      × (run now.word-iterator now.items.old now.used now.active
+          ≡ shuffle_spec old words);
+}

@@ -1,0 +1,39 @@
+-- The pure line encoders use the library's mathematical answers.
+-- The first argument is the exact output prefix already assembled.
+
+pub mod Witness
+
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], ℕ, ◌%◌, ◌++◌, ◌/◌, ◌∷◌
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.std.specs.System.Net use hex_digit
+
+abbrev pub pair : ℕ → List ℕ
+pair byte = [ hex_digit (byte / 16), hex_digit (byte % 16) ]
+
+abbrev pub hex : List ℕ → List ℕ → List ℕ
+hex out [] = out
+hex out (byte ∷ rest) = hex (out ++ pair byte) rest
+
+abbrev pub number : List ℕ → ℕ → List ℕ
+number out value = hex out (big_endian 8 value)
+
+abbrev pub numbers : List ℕ → List ℕ → List ℕ
+numbers out [] = out
+numbers out (item ∷ rest) = numbers (number out item) rest
+
+-- N means no accepted word. A carries the result of a single attempt.
+-- D carries a successful finite draw and its consumption.
+
+abbrev pub single : List ℕ → Option ℕ → List ℕ
+single out None = out ++ [ 78 ] ++ [ 10 ]
+single out (Some v) = number (out ++ [ 65 ]) v ++ [ 10 ]
+
+abbrev pub draw : List ℕ → Option (ℕ × ℕ) → List ℕ
+draw out None = out ++ [ 78 ] ++ [ 10 ]
+draw out (Some (v, used)) = number (number (out ++ [ 68 ]) v) used ++ [ 10 ]
+
+-- S carries consumption, active length and every resulting item.
+abbrev pub shuffled : List ℕ → (List ℕ × ℕ × ℕ) → List ℕ
+shuffled out state =
+    numbers (number (number (out ++ [ 83 ]) state.1) state.2) state.0 ++ [ 10 ]

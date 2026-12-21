@@ -1,0 +1,9 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "pick",
+    deps = [
+        "//rand_range:rand_range",
+        "@rattle//library/std",
+    ],
+)

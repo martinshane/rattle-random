@@ -1,0 +1,87 @@
+-- The accepted preimages of a value form a consecutive interval.
+-- All endpoints are mathematical naturals, including those equal to m.
+
+from RattleGenerated.Prelude use
+    Some, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌, ◌↔◌, ◌≡◌
+from Rattle.rand_range.specs.Reduction use attempt_at
+from Rattle.rand_range.specs.Lemmas.Arithmetic use
+    ceil_cut, ceil_div, ceil_shift
+from native.Nat use
+    div-add-mod', div-eq_of_lt-le, lt_of_not-le, mod-lt,
+    mul-le-mul_right, not-le_of_lt
+
+-- Extract the two decisions from the executable specification.
+
+selected : (m b r v : ℕ)
+    → (attempt_at m r b ≡ Some v)
+      ↔ ((m % b ≤ (r * b) % m) × ((r * b) / m ≡ v))
+selected m b r v =
+    (λ h. (grind_qf only h, grind_qf only h),
+     λ h. grind_qf only (h.0, h.1))
+
+-- For a fixed output v, the accepted products start at v*m + m%b
+-- and stop immediately before (v+1)*m.
+
+pub accepted_product_interval : (m b r v : ℕ) → 0 < m
+    → (attempt_at m r b ≡ Some v)
+      ↔ ((v * m + m % b ≤ r * b) × (r * b < (v + 1) * m))
+accepted_product_interval m b r v positive =
+    let ok = selected m b r v in
+    let parts = div-add-mod' (r * b) m in
+    let small = mod-lt (r * b) positive in
+    (λ h.
+       let facts = ok.0 h in
+       let whole : v * m + (r * b) % m ≡ r * b =
+         rw facts.1 at parts in
+       (omega only (facts.0, whole),
+        omega only (whole, small)),
+     λ bounds.
+       let lower : v * m ≤ r * b = omega only bounds.0 in
+       let high : (r * b) / m ≡ v =
+         div-eq_of_lt-le {k = v} m {m = r * b} lower bounds.1 in
+       let whole : v * m + (r * b) % m ≡ r * b =
+         rw high at parts in
+       ok.1 (omega only (bounds.0, whole), high))
+
+-- Moving the product endpoint by (m/b)*b moves the ceiling by m/b.
+
+upper_cut : (m b v r : ℕ) → 0 < b
+    → (ceil_div (v * m + m % b) b + m / b ≤ r)
+      ↔ ((v + 1) * m ≤ r * b)
+upper_cut m b v r positive =
+    let endpoint : v * m + m % b + m / b * b ≡ (v + 1) * m =
+      omega only (div-add-mod' m b) in
+    let end_eq :
+        ceil_div ((v + 1) * m) b ≡ ceil_div (v * m + m % b) b + m / b =
+      rw (← endpoint) (ceil_shift (v * m + m % b) b (m / b) positive) in
+    rw (← end_eq) (ceil_cut ((v + 1) * m) b r positive)
+
+-- Both directions are needed. Every point in the interval is accepted,
+-- and every accepted preimage of v lies in that interval.
+
+pub accepted_word_interval : (m b r v : ℕ) → 0 < b → b < m
+    → (attempt_at m r b ≡ Some v)
+      ↔ ((ceil_div (v * m + m % b) b ≤ r)
+          × (r < ceil_div (v * m + m % b) b + m / b))
+accepted_word_interval m b r v positive fits =
+    let lower = ceil_cut (v * m + m % b) b r positive in
+    let upper = upper_cut m b v r positive in
+    let product = accepted_product_interval m b r v
+          (omega only (positive, fits)) in
+    (λ h.
+       let bounds = product.0 h in
+       (lower.1 bounds.0,
+        lt_of_not-le λ past. not-le_of_lt bounds.1 (upper.0 past)),
+     λ h.
+       product.1
+         (lower.0 h.0,
+          lt_of_not-le λ past. not-le_of_lt h.1 (upper.1 past)))
+
+-- For every legal output, the entire interval fits in the word space.
+
+pub fiber_end_in_domain : (m b v : ℕ) → 0 < b → v < b
+    → ceil_div (v * m + m % b) b + m / b ≤ m
+fiber_end_in_domain m b v positive valid =
+    let area : (v + 1) * m ≤ b * m =
+      mul-le-mul_right {m = v + 1} {n = b} m (omega only valid) in
+    (upper_cut m b v m positive).1 (omega only area)

@@ -1,0 +1,10 @@
+-- Mathematical reduction with word-space size m.
+-- The executable u64 function specializes m to 2 ^ 64.
+
+from RattleGenerated.Prelude use
+    None, Option, Some, cond, ltb, ℕ, ◌%◌, ◌*◌, ◌/◌
+
+abbrev pub attempt_at : (m r b : ℕ) → Option ℕ
+attempt_at m r b =
+    let p = r * b in
+    cond (ltb (p % m) (m % b)) None (Some (p / m))

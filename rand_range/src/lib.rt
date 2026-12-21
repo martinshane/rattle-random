@@ -1,0 +1,115 @@
+//! Bounded reduction of caller-supplied 64-bit words.
+//!
+//! A single attempt either accepts the word or requests another.
+//! The source and its distribution are outside this library.
+
+#![targets("x86_64-linux")]
+
+mod draw;
+mod fisher_yates;
+
+pub use draw::{draw_below, draw_range};
+pub use fisher_yates::shuffle;
+
+#[cfg(test)]
+mod boundary_tests;
+#[cfg(test)]
+mod draw_tests;
+#[cfg(test)]
+mod shuffle_tests;
+
+/// The remainder of the size of the word space modulo the bound.
+#[total]
+fn threshold(bound: u64) -> u64
+    requires { 0 < bound }
+    ensures {
+        (result ≡ (2 ^ 64) % bound)
+        × (result < bound)
+    }
+{
+    let wrapped = bound.wrapping_neg();
+    wrapped % bound
+}
+
+/// One attempt at Lemire's multiply-and-reject reduction.
+///
+/// Some(v) accepts this word and gives a value below bound.
+/// None rejects this word. A caller may supply another word.
+///
+/// The caller must establish a positive bound.
+#[total]
+pub fn attempt_u64(word: u64, bound: u64) -> Option<u64>
+    requires { 0 < bound }
+    ensures exact {
+        result ≡ specs.attempt_at (2 ^ 64) word bound
+    }
+    ensures range {
+        (v : ℕ) → result ≡ Some v → v < bound
+    }
+    ensures rejection {
+        (result ≡ None)
+        ↔ ((word * bound) % (2 ^ 64) < (2 ^ 64) % bound)
+    }
+{
+    let (lo, hi) = word.carrying_mul(bound, 0);
+
+    prove! {
+        (((word * bound) % (2 ^ 64) ≡ lo)
+         × ((word * bound) / (2 ^ 64) ≡ hi))
+        × ((word * bound) / (2 ^ 64) < bound)
+        × ((2 ^ 64) % bound < bound)
+    };
+
+    // The threshold is strictly below bound.
+    if lo >= bound {
+        return Some(hi);
+    }
+
+    let t = threshold(bound);
+    if lo < t {
+        return None;
+    }
+
+    Some(hi)
+}
+
+#[test]
+fn three_quarter_bound() {
+    let b: u64 = 0xc000_0000_0000_0000;
+
+    assert!(attempt_u64(0, b).is_none());
+    assert!(attempt_u64(1, b) == Some(0));
+    assert!(attempt_u64(2, b) == Some(1));
+    assert!(attempt_u64(3, b) == Some(2));
+
+    assert!(attempt_u64(4, b).is_none());
+    assert!(attempt_u64(5, b) == Some(3));
+    assert!(attempt_u64(6, b) == Some(4));
+    assert!(attempt_u64(7, b) == Some(5));
+}
+
+#[test]
+fn unit_bound() {
+    assert!(attempt_u64(0, 1) == Some(0));
+    assert!(attempt_u64(1, 1) == Some(0));
+    assert!(attempt_u64(0x8000_0000_0000_0000, 1) == Some(0));
+    assert!(attempt_u64(0xffff_ffff_ffff_ffff, 1) == Some(0));
+}
+
+#[test]
+fn maximum_bound() {
+    let b: u64 = 0xffff_ffff_ffff_ffff;
+
+    assert!(attempt_u64(0, b).is_none());
+    assert!(attempt_u64(1, b) == Some(0));
+    assert!(attempt_u64(2, b) == Some(1));
+    assert!(attempt_u64(b, b) == Some(0xffff_ffff_ffff_fffe));
+}
+
+#[test]
+fn power_of_two_bound() {
+    assert!(attempt_u64(0, 2) == Some(0));
+    assert!(attempt_u64(0x7fff_ffff_ffff_ffff, 2) == Some(0));
+    assert!(attempt_u64(0x8000_0000_0000_0000, 2) == Some(1));
+    assert!(attempt_u64(0xffff_ffff_ffff_ffff, 2) == Some(1));
+}

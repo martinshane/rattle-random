@@ -1,0 +1,68 @@
+//! Durstenfeld shuffle driven by a finite slice of words.
+
+use crate::attempt_u64;
+
+ghost { from Rattle.rand_range.specs.Shuffle use exchanged, shuffle_spec, step };
+ghost { from std.List use Perm };
+
+#[total]
+fn exchange<T>(items: &mut [T], i: usize, j: usize)
+    requires { (i < length items.old) × (j < length items.old) }
+    ensures exact { items.new ≡ exchanged items.old i j }
+    ensures permutation { Perm items.new items.old }
+{
+    items.swap(i, j);
+}
+
+// One word either finalizes the last active position or is rejected.
+#[total]
+fn advance<T>(items: &mut [T], active: usize, word: u64) -> usize
+    requires { (1 < active) × (active ≤ length items.old) }
+    ensures exact {
+        let after = step items.old active word in
+        (items.new ≡ after.0) × (result ≡ after.1)
+    }
+    ensures permutation { Perm items.new items.old }
+    ensures progress { (0 < result) × (result ≤ active) × (active ≤ result + 1) }
+{
+    let last = active - 1;
+    if let Some(index) = attempt_u64(word, active as u64) {
+        let j = index as usize;
+        exchange(items, last, j);
+        return last;
+    }
+    active
+}
+
+/// Return (words consumed, active prefix length).
+/// An active length of zero or one means completion.
+/// Otherwise all words were used. Resume on the active prefix
+/// with another word slice, leaving the finished suffix alone.
+#[total]
+pub fn shuffle<T>(items: &mut [T], words: &[u64]) -> (usize, usize)
+    ensures exact {
+        let out = shuffle_spec items.old words.now in
+        (items.new ≡ out.0) × (result.0 ≡ out.1) × (result.1 ≡ out.2)
+    }
+    ensures permutation { Perm items.new items.old }
+    ensures size { length items.new ≡ length items.old }
+    ensures consumed { result.0 ≤ length words.now }
+    ensures remaining { result.1 ≤ length items.old }
+    ensures exhausted { 1 < result.1 → result.0 ≡ length words.now }
+    ensures progress {
+        (0 < length items.old → 0 < result.1)
+        × (length items.old ≤ result.0 + result.1)
+    }
+{
+    let mut active = items.len();
+    let mut used: usize = 0;
+    for word in words {
+        if active <= 1 {
+            return (used, active);
+        }
+        used += 1;
+        let smaller = advance(items, active, *word);
+        active = smaller;
+    }
+    (used, active)
+}

@@ -1,0 +1,32 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Shuffle
+
+use Rattle.rand_range.crate.needs as needs
+from RattleGenerated.Prelude use ◌*◌, ◌^◌
+from Rattle.rand_range.specs.Lemmas.Arithmetic use
+    high_below_bound, split_exact, threshold_equiv
+from native.Nat use mod-lt
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- The wrapping negation computes (2^64 - bound) modulo 2^64.
+-- The outer remainder is the mathematical threshold.
+
+pub threshold-returns {𝓁} : needs.threshold-returns-goal {𝓁}
+threshold-returns known =
+    let b = known.args.bound in
+    let same = threshold_equiv (2 ^ 64) b known.requires omega in
+    let small = mod-lt (2 ^ 64) known.requires in
+    (grind_qf (same), grind_qf (same, small))
+
+-- The first component is itself a pair. Its expected type determines
+-- both output words of carrying_mul without naming the generated call.
+
+pub attempt_u64-prove {𝓁} : needs.attempt_u64-prove-goal {𝓁}
+attempt_u64-prove known =
+    let r = known.args.word in
+    let b = known.args.bound in
+    (split_exact (2 ^ 64) (r * b) _ _ grind grind,
+     high_below_bound (2 ^ 64) r b omega known.requires,
+     mod-lt (2 ^ 64) known.requires)

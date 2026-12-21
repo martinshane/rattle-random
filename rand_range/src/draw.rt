@@ -1,0 +1,51 @@
+//! Finite draws from words supplied by the caller.
+
+use crate::attempt_u64;
+
+ghost { from Rattle.rand_range.specs.Draw use all_rejected, first_accept, in_bounds, shifted };
+
+/// Return the first accepted value and its one-based position.
+/// On success, resume at words.split_at(used).1.
+/// None means the entire slice was rejected, including the empty case.
+#[total]
+pub fn draw_below(words: &[u64], bound: u64) -> Option<(u64, usize)>
+    requires { 0 < bound }
+    ensures consumed {
+        result ≡ first_accept words.now bound
+    }
+    ensures bounds {
+        in_bounds bound (length words.now) result
+    }
+    ensures exhausted {
+        (result ≡ None) ↔ (all_rejected words.now bound ≡ true)
+    }
+{
+    let mut used: usize = 0;
+    for &word in words {
+        used += 1;
+        if let Some(value) = attempt_u64(word, bound) {
+            return Some((value, used));
+        }
+    }
+    None
+}
+
+/// Translate the first accepted value into [lo, hi).
+/// The upper endpoint must be representable as a u64.
+#[total]
+pub fn draw_range(words: &[u64], lo: u64, hi: u64) -> Option<(u64, usize)>
+    requires { lo < hi }
+    ensures exact {
+        result ≡ shifted lo (first_accept words.now (hi - lo))
+    }
+    ensures range {
+        (v used : ℕ) → result ≡ Some (v, used) →
+            (lo ≤ v) × (v < hi) × (0 < used) × (used ≤ length words.now)
+    }
+{
+    let width = hi - lo;
+    match draw_below(words, width) {
+        Some((value, used)) => Some((lo + value, used)),
+        None => None,
+    }
+}
